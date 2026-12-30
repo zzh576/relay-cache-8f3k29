@@ -1,3 +1,4 @@
+# trigger run
 name: fetch-astrill
 on: [push]
 permissions:
