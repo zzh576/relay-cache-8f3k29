@@ -1,0 +1,29 @@
+name: fetch-astrill
+on: [push]
+permissions:
+  contents: write
+jobs:
+  fetch:
+    if: ${{ !contains(github.event.head_commit.message, 'relay-upload') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download from astrill.com
+        run: |
+          set -x
+          curl -sL --max-time 60 -A "Mozilla/5.0" "https://www.astrill.com/download/mac" -o page.html || true
+          P=$(grep -oE '/dl/[a-f0-9]+/astrill-setup-mac\.pkg' page.html | head -n 1 || true)
+          if [ -z "$P" ]; then P="/dl/d78416fa97987860e63088e58ab863c24dfc4f4496b0053c79d82e5a8cb1ee91/astrill-setup-mac.pkg"; fi
+          echo "Using path: $P"
+          (curl -fSL --max-time 600 --retry 3 -A "Mozilla/5.0" -o astrill-setup-mac.pkg "https://www.astrill.com$P" && echo "OK" > relay-status.txt) || echo "FAILED" > relay-status.txt
+          sha256sum astrill-setup-mac.pkg > sha256.txt 2>/dev/null || true
+          ls -l astrill-setup-mac.pkg >> relay-status.txt 2>&1 || true
+      - name: Commit result
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f relay-status.txt sha256.txt 2>/dev/null || true
+          if [ -f astrill-setup-mac.pkg ]; then git add -f astrill-setup-mac.pkg; fi
+          git commit -m "relay-upload" || true
+          git push origin HEAD:main
