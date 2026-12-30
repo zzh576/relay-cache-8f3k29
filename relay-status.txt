@@ -1,0 +1,2 @@
+OK
+-rw-r--r-- 1 runner runner 21361386 Dec 30 06:55 astrill-setup-mac.pkg
