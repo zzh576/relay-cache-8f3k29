@@ -1,0 +1,34 @@
+name: slice-branch
+on:
+  push:
+    branches: [slice-job]
+jobs:
+  slice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: slice-job
+      - name: Download official pkg and extract missing slices
+        run: |
+          curl -fL --retry 5 --retry-all-errors --connect-timeout 15 -o official.pkg 'https://www.astrill.com/dl/d78416fa97987860e63088e58ab863c24dfc4f4496b0053c79d82e5a8cb1ee91/astrill-setup-mac.pkg'
+          python3 - <<'PY'
+          import hashlib, base64
+          data = open('official.pkg','rb').read()
+          h = hashlib.sha256(data).hexdigest()
+          print('SHA256', h, 'size', len(data))
+          ranges = [(7, 6937442, 7120463), (9, 8875097, 8900579), (12, 11486941, 11570753), (13, 12336262, 12460811), (23, 21312538, 21361385)]
+          for idx, s, e in ranges:
+              b = data[s:e+1]
+              open(f's{idx}.b64', 'w').write(base64.b64encode(b).decode())
+          open('slices.done', 'w').write(h + '\n')
+          PY
+      - name: Commit slices
+        run: |
+          git config user.name "relay-bot"
+          git config user.email "relay-bot@users.noreply.github.com"
+          git add s7.b64 s9.b64 s12.b64 s13.b64 s23.b64 slices.done
+          git commit -m "upload missing slices"
+          git push origin slice-job
