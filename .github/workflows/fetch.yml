@@ -1,30 +1,34 @@
-# trigger run
-name: fetch-astrill
-on: [push]
-permissions:
-  contents: write
+name: fetch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fetch.yml']
 jobs:
   fetch:
-    if: ${{ !contains(github.event.head_commit.message, 'relay-upload') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Download from astrill.com
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download official pkg and extract missing slices
         run: |
-          set -x
-          curl -sL --max-time 60 -A "Mozilla/5.0" "https://www.astrill.com/download/mac" -o page.html || true
-          P=$(grep -oE '/dl/[a-f0-9]+/astrill-setup-mac\.pkg' page.html | head -n 1 || true)
-          if [ -z "$P" ]; then P="/dl/d78416fa97987860e63088e58ab863c24dfc4f4496b0053c79d82e5a8cb1ee91/astrill-setup-mac.pkg"; fi
-          echo "Using path: $P"
-          (curl -fSL --max-time 600 --retry 3 -A "Mozilla/5.0" -o astrill-setup-mac.pkg "https://www.astrill.com$P" && echo "OK" > relay-status.txt) || echo "FAILED" > relay-status.txt
-          sha256sum astrill-setup-mac.pkg > sha256.txt 2>/dev/null || true
-          ls -l astrill-setup-mac.pkg >> relay-status.txt 2>&1 || true
-      - name: Commit result
-        if: always()
+          curl -fL --retry 5 --retry-all-errors --connect-timeout 15 -o official.pkg 'https://www.astrill.com/dl/d78416fa97987860e63088e58ab863c24dfc4f4496b0053c79d82e5a8cb1ee91/astrill-setup-mac.pkg'
+          python3 - <<'PY'
+          import hashlib, base64
+          data = open('official.pkg','rb').read()
+          h = hashlib.sha256(data).hexdigest()
+          print('SHA256', h, 'size', len(data))
+          ranges = [(7, 6937442, 7120463), (9, 8875097, 8900579), (12, 11486941, 11570753), (13, 12336262, 12460811), (23, 21312538, 21361385)]
+          for idx, s, e in ranges:
+              b = data[s:e+1]
+              open(f's{idx}.b64', 'w').write(base64.b64encode(b).decode())
+          open('slices.done', 'w').write(h + '\n')
+          PY
+      - name: Commit slices
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f relay-status.txt sha256.txt 2>/dev/null || true
-          if [ -f astrill-setup-mac.pkg ]; then git add -f astrill-setup-mac.pkg; fi
-          git commit -m "relay-upload" || true
+          git config user.name "relay-bot"
+          git config user.email "relay-bot@users.noreply.github.com"
+          git add s7.b64 s9.b64 s12.b64 s13.b64 s23.b64 slices.done
+          git commit -m "upload missing slices"
+          git pull --rebase origin main
           git push origin HEAD:main
